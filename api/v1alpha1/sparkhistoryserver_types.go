@@ -314,7 +314,3 @@ func (rg *RoleGroupSpec) toGenericRoleGroup() commonsv1alpha1.RoleGroupSpec {
 	}
 	return adapted
 }
-
-func init() {
-	SchemeBuilder.Register(&SparkHistoryServer{}, &SparkHistoryServerList{})
-}
