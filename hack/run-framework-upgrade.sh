@@ -95,7 +95,7 @@ fi
 
 baseline_ref=${UPGRADE_BASELINE_REF:-42f080c1cb6466ce3441c47284994991e881b7c4}
 cluster=${UPGRADE_CLUSTER:-framework-upgrade-spark-k8s-operator}
-k8s_version=${UPGRADE_K8S_VERSION:-1.35.0}
+k8s_version=${UPGRADE_K8S_VERSION:-1.37.0}
 product_version=${PRODUCT_VERSION:-3.5.5}
 evidence_base=${UPGRADE_EVIDENCE_DIR:-$root/target/framework-upgrade-evidence}
 dependency_chart_version=${DEPENDENCY_CHART_VERSION:-0.0.0-dev}
@@ -294,7 +294,7 @@ run_token=$(date -u +%Y%m%dT%H%M%SZ)-$$
 baseline_image=${UPGRADE_BASELINE_IMAGE:-spark-k8s-operator:framework-upgrade-v012-${baseline_commit:0:12}-$run_token}
 framework_image=${UPGRADE_FRAMEWORK_IMAGE:-spark-k8s-operator:framework-upgrade-v013-${current_short}-$run_token}
 minio_image=kubedoop/spark-minio-e2e:RELEASE.2025-07-23T15-54-02Z
-kind_image="kindest/node:v${k8s_version#v}"
+kind_image="${KIND_IMAGE:-kindest/node:v${k8s_version#v}}"
 
 {
     printf 'started_at=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -368,6 +368,10 @@ echo "Creating dedicated kind cluster: $cluster"
     --image "$kind_image" \
     --kubeconfig "$kubeconfig" \
     2>&1 | tee "$run_dir/cluster-create.log"
+
+actual=$(kubectl --kubeconfig "$kubeconfig" version -o json | python3 -c 'import json,sys; print(json.load(sys.stdin)["serverVersion"]["gitVersion"])')
+echo "Kubernetes serverVersion: $actual"
+[[ "$actual" == "v${k8s_version#v}" ]] || exit 1
 
 "$kind" load docker-image --name "$cluster" "$minio_image" \
     2>&1 | tee "$run_dir/minio-image-load.log"
