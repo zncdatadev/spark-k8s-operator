@@ -29,9 +29,14 @@ helm install secret-operator oci://quay.io/kubedoopcharts/secret-operator
 helm install spark-k8s-operator oci://quay.io/kubedoopcharts/spark-k8s-operator
 ```
 
-Existing installations moving from the operator-go v0.12 controller must
-follow the [operator-go v0.13 migration guide](docs/operator-go-v0.13-migration.md),
-including the explicit CRD upgrade before `helm upgrade`.
+### Upgrading existing installations
+
+Apply the updated CRD before running `helm upgrade`.
+
+For long-name migration, check existing StatefulSets, Services and ConfigMaps.
+If the original `<cluster>-node-<group>` name exceeds 54 characters, migrate
+the role group to a shorter name during a maintenance window before upgrading.
+The controller refuses to create a duplicate workload under a hashed name.
 
 ### Deploy spark-k8s cluster
 
