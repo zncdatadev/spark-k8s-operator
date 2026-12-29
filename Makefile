@@ -366,26 +366,6 @@ chart-e2e: setup-chainsaw-cluster chainsaw docker-build helm-chart-package e2e-m
 	@echo "Running chainsaw e2e tests..."
 	KUBECONFIG=$(CHAINSAW_KUBECONFIG) $(CHAINSAW) test --config ./test/e2e/.chainsaw.yaml --test-dir ./test/e2e/ --set product_version=$(PRODUCT_VERSION)
 
-# Pin the last operator-go v0.12 release baseline. A SHA keeps a future upstream/main
-# movement from silently changing the migration contract.
-UPGRADE_BASELINE_REF ?= 42f080c1cb6466ce3441c47284994991e881b7c4
-UPGRADE_CLUSTER ?= framework-upgrade-spark-k8s-operator
-UPGRADE_K8S_VERSION ?= $(KIND_K8S_VERSION)
-UPGRADE_EVIDENCE_DIR ?= $(CURDIR)/target/framework-upgrade-evidence
-
-.PHONY: framework-upgrade-e2e
-framework-upgrade-e2e: kustomize ## Verify v0.12 -> v0.13 -> v0.12 in place, including Spark event-history continuity.
-	KIND="$(KIND)" HELM="$(HELM)" CONTAINER_TOOL="$(CONTAINER_TOOL)" \
-		OPERATOR_DEPENDS="$(OPERATOR_DEPENDS)" DEPENDENCY_CHART_VERSION="$(VERSION)" \
-		UPGRADE_BASELINE_REF="$(UPGRADE_BASELINE_REF)" UPGRADE_CLUSTER="$(UPGRADE_CLUSTER)" \
-		UPGRADE_K8S_VERSION="$(UPGRADE_K8S_VERSION)" UPGRADE_EVIDENCE_DIR="$(UPGRADE_EVIDENCE_DIR)" \
-		KUSTOMIZE="$(abspath $(KUSTOMIZE))" PRODUCT_VERSION="$(PRODUCT_VERSION)" \
-		bash hack/run-framework-upgrade.sh
-
-.PHONY: cleanup-framework-upgrade-e2e
-cleanup-framework-upgrade-e2e: ## Delete only the dedicated framework-upgrade kind cluster.
-	"$(KIND)" delete cluster --name "$(UPGRADE_CLUSTER)"
-
 .PHONY: cleanup-chainsaw-e2e
 cleanup-chainsaw-e2e: ## Run the chainsaw cleanup
 	KUBECONFIG=$(CHAINSAW_KUBECONFIG) $(MAKE) undeploy

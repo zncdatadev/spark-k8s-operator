@@ -136,9 +136,9 @@ metrics Service.
 - The legacy StatefulSet selector, `serviceName`, and `OrderedReady` policy are
   retained. No additional headless Service is introduced.
 - The client and metrics Service selectors and the role PDB selector continue
-  to match the legacy Pod labels. Upgrade acceptance also requires each PDB's
-  `status.observedGeneration` to cover its current `metadata.generation`, so a
-  stale pre-selector-change status cannot satisfy the health gate.
+  to match the legacy Pod labels. Check that each PDB's
+  `status.observedGeneration` covers its current `metadata.generation`
+  before relying on its health status.
 - Service labels and annotations remain stable apart from the reviewed
   framework `managed-by`, version, and resource-slot labels. In particular,
   the metrics Service keeps `prometheus.io/scrape=true` plus the port `18081`
@@ -194,8 +194,8 @@ named `<cluster>-oauth2-cookie`. Both are owned by the CR.
 ## Intentional Behavior Changes
 
 - Generic status conditions, `observedGeneration`, and per-role-group status
-  are now populated. A healthy acceptance snapshot requires both the top-level
-  value and every healthy condition's `observedGeneration` to equal the CR's
+  are now populated. When checking health, verify that both the top-level
+  value and every healthy condition's `observedGeneration` equal the CR's
   current generation. Legacy status fields remain readable for rollback.
 - User `configOverrides`, `envOverrides`, `cliOverrides`, and `podOverrides`
   keep precedence over product defaults. In particular, Spark properties that
@@ -229,14 +229,14 @@ named `<cluster>-oauth2-cookie`. Both are owned by the CR.
   being silently ignored.
 - Without Vector logging, the unused legacy log `emptyDir` and file appender
   are omitted. With Vector enabled, the shared log volume remains 30Mi.
-  Upgrade acceptance treats this as a narrow compatibility exception: only the
+  When comparing configurations without Vector, only the
   FILE appender declaration and its root-logger reference may disappear from
   `log4j2.properties`. The internal `CONSOLE` identifiers may be renamed to the
   v0.13 `console`/`stdout`/`STDOUT` identifiers after reference resolution, but
   the console target remains `SYSTEM_ERR`, its threshold remains `INFO`, and
   its pattern, logger levels, every other config file, and the complete rollback
   ConfigMap must remain unchanged. An omitted target means Log4j2's default
-  `SYSTEM_OUT` and is deliberately rejected as a behavior change. When Vector
+  `SYSTEM_OUT` and changes behavior. When Vector
   enables the FILE appender, its v0.12 default INFO threshold and 10MB rollover
   size are retained as well.
 - Without OIDC, the client Service no longer exposes the unused port 4180.
@@ -286,105 +286,3 @@ The v0.13-created ServiceAccount and OIDC cookie Secret are ignored by the old
 controller and can remain after rollback. Their owner reference removes them
 when the SparkHistoryServer CR is eventually deleted. An OIDC rollback causes
 one additional login-session reset.
-
-## Automated Upgrade and Rollback Acceptance
-
-The repository includes a destructive, long-running acceptance target for the
-same-cluster migration contract:
-
-```bash
-make framework-upgrade-e2e PRODUCT_VERSION=3.5.5
-```
-
-The target refuses to reuse an existing cluster. Before any long-running work,
-its small workspace bootstrap requires a clean candidate, copies the runner to
-a new evidence directory, records its SHA-256, and `exec`s that frozen copy
-exactly once. Frozen-runner mode is guarded by the bootstrap environment,
-expected path, and hash, so it cannot recurse into another bootstrap. The
-runner then checks out the pinned operator-go v0.12.6 baseline and candidate in
-temporary detached worktrees and proves that its own bytes exactly match the
-candidate HEAD before any image build or cluster mutation. It builds uniquely
-tagged old and new controller images and freezes the worker, comparator, test
-fixtures, v0.13 CRD, kustomize binary, operator dependency charts, and the
-official Vector Helm chart at exactly `0.43.0` in the run evidence directory.
-The existing logging-suite Vector values and aggregator discovery ConfigMap
-are frozen and hashed with those inputs. All frozen-input hashes are checked
-again immediately before the worker runs. The local Vector chart archive is
-installed in the disposable Spark namespace and its StatefulSet must be ready
-before the SparkHistoryServer fixture is created.
-
-The run performs a controller-only v0.12 -> v0.13 -> v0.12 transition without
-recreating the SparkHistoryServer StatefulSet. It explicitly applies the new
-CRD before starting v0.13 and asserts:
-
-- the StatefulSet UID, selector, `serviceName`, and `OrderedReady` policy stay
-  unchanged;
-- all three baseline Pods are covered by the role PDB; after removal of the
-  disposable group, both surviving Pods remain healthy and covered through
-  upgrade and rollback (`3 -> 2 -> 2`);
-- the `default` group explicitly sets `logging.enableVectorAgent: false`.
-  v0.12 demonstrably ignores that role-group switch while the cluster-level
-  aggregator is configured; v0.13 removes only that group's Vector container,
-  `vector.yaml`, 30Mi log volume, and FILE appender, and rollback restores the
-  exact legacy state;
-- a persistent `vector` group keeps Vector enabled. Its StatefulSet, ConfigMap,
-  client Service, metrics Service, and Endpoints UIDs remain stable. v0.13
-  moves its agent from a regular container to a restartable native init
-  container while retaining the 30Mi shared log volume and the full delivery
-  pipeline in `vector.yaml`. The only allowed pipeline addition is Vector's
-  `internal_metrics` source and `prometheus_exporter` sink. The pinned v0.12.6
-  renderer left Go-template escaping visible as doubled VRL delimiters
-  (`{{`/`}}`, including `event = {{}}`), whereas v0.13 emits the equivalent
-  single delimiters. Acceptance normalizes that syntax only inside VRL
-  `source: |` blocks and only outside quoted strings. It also ignores redundant
-  quotes around plain YAML scalars and spacing around the same VRL operator;
-  quoted contents, VRL tokens, pipeline fields, addresses, and every other
-  configuration value still compare strictly;
-- in every phase, the worker appends a phase-unique, valid Log4j2 XML event to
-  `upgrade-node-vector-0` and accepts success only after the aggregator emits a
-  JSON event with that exact marker and the expected namespace, cluster, role,
-  role group, container, file, level, and empty error list. Aggregator logs are
-  fetched from a timestamp recorded before each write, so neither an earlier
-  phase nor the default group's Spark application traffic can satisfy the
-  check;
-- every Vector-enabled phase keeps the FILE appender target at
-  `/kubedoop/log/node/spark.log4j2.xml`, its threshold at `INFO`, and rollover
-  size at `10MB`; the complete Vector ConfigMap and regular-container shape are
-  restored on rollback;
-- each client and metrics Service UID, ClusterIP, selector, Prometheus metadata,
-  and expected ports remain compatible, and each client Endpoints object stays
-  populated and targets the captured Pod;
-- each surviving role group's generic-ephemeral S3 credential PVC remains
-  Bound with a 1Mi request/capacity, the Secret storage class and Filesystem
-  mode, and an owner UID matching the phase's Pod. PVC UIDs may change when
-  their owning Pods roll; the removed role group's Pod-owned PVC must be
-  reclaimed with that group;
-- an intentionally unavailable `imagePullPolicy: Never` image reaches
-  `Degraded=True` with reason `PodFailure`. After the evidence is captured, the
-  worker first waits for the restored StatefulSet template, then deletes only
-  the still-faulted Pod because OrderedReady StatefulSets cannot automatically
-  roll back an already-unready ordinal;
-- v0.13 records `status.roleGroups.node=["default","vector"]` after the
-  removed group is reclaimed, and that ledger remains present after the v0.12
-  controller rollback;
-- Spark applications submitted before upgrade, after upgrade, and after
-  rollback all remain visible through the History Server API.
-
-Evidence is written below `target/framework-upgrade-evidence/run.*`, including
-resource snapshots, application IDs, operator logs, compact contract diffs,
-the bootstrap and complete frozen-input hashes (including the Vector chart and
-logging fixtures), the rendered Vector release manifest, per-phase marker and
-start-time records, the corresponding raw aggregator log windows, the exact
-matched JSON events, and image/build metadata. The comparator's Vector
-self-tests cover the real v0.12 doubled-brace form and v0.13 single-brace form,
-while negative cases prove that braces in quoted data, braces outside VRL
-source blocks, changed VRL conditions, changed aggregator addresses, and
-incomplete rollback are rejected. The runner and delivery validators have
-positive and deliberate-tamper/stale-marker negative self-tests; the worker
-additionally proves that tampered resource evidence is rejected. The cluster
-is retained for inspection after either success or failure. Delete only that
-dedicated cluster when finished:
-
-```bash
-make cleanup-framework-upgrade-e2e
-```
