@@ -355,7 +355,7 @@ setup-chainsaw-e2e: chainsaw docker-build e2e-minio-image ## Run the chainsaw se
 
 .PHONY: chainsaw-e2e
 chainsaw-e2e: ## Run the chainsaw e2e tests
-	KUBECONFIG=$(CHAINSAW_KUBECONFIG) $(CHAINSAW) test --config ./test/e2e/.chainsaw.yaml --test-dir ./test/e2e/ --set product_version=$(PRODUCT_VERSION) --set-string kubedoop_version=$(VERSION)
+	KUBECONFIG=$(CHAINSAW_KUBECONFIG) $(CHAINSAW) test --config ./test/e2e/.chainsaw.yaml --test-dir ./test/e2e/ --set product_version=$(PRODUCT_VERSION)
 
 .PHONY: chart-e2e
 chart-e2e: setup-chainsaw-cluster chainsaw docker-build helm-chart-package e2e-minio-image ## Run chart e2e tests (deploy via Helm, then run chainsaw)
@@ -364,7 +364,7 @@ chart-e2e: setup-chainsaw-cluster chainsaw docker-build helm-chart-package e2e-m
 	@echo "Installing spark-k8s-operator chart..."
 	"$(HELM)" upgrade --install --create-namespace --namespace spark-k8s-operator --kubeconfig $(CHAINSAW_KUBECONFIG) --wait spark-k8s-operator ./target/charts/spark-k8s-operator-$(VERSION).tgz
 	@echo "Running chainsaw e2e tests..."
-	KUBECONFIG=$(CHAINSAW_KUBECONFIG) $(CHAINSAW) test --config ./test/e2e/.chainsaw.yaml --test-dir ./test/e2e/ --set product_version=$(PRODUCT_VERSION) --set-string kubedoop_version=$(VERSION)
+	KUBECONFIG=$(CHAINSAW_KUBECONFIG) $(CHAINSAW) test --config ./test/e2e/.chainsaw.yaml --test-dir ./test/e2e/ --set product_version=$(PRODUCT_VERSION)
 
 .PHONY: cleanup-chainsaw-e2e
 cleanup-chainsaw-e2e: ## Run the chainsaw cleanup
